@@ -1,0 +1,10 @@
+{
+  "name": "freight-booking",
+  "version": "1.0.0",
+  "description": "Multi-modal freight booking platform that connects to shipping line APIs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  }
+}

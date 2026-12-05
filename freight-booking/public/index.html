@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PortCall — book freight with the lines directly</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;600;700;800&family=Spline+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="/">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M4 22 L16 4 L28 22" fill="none" stroke="currentColor" stroke-width="3"/>
+      <path d="M2 26 h28" stroke="currentColor" stroke-width="3"/>
+      <path d="M16 12 v7" stroke="currentColor" stroke-width="3"/>
+    </svg>
+    PortCall
+  </a>
+  <nav>
+    <a href="/" class="nav-link" data-view="quote">New booking</a>
+    <a href="#bookings" class="nav-link" id="nav-bookings">My bookings</a>
+  </nav>
+</header>
+
+<main>
+
+  <!-- ============ VIEW 1: REQUEST ============ -->
+  <section id="view-request" class="view">
+    <div class="hero">
+      <h1>Send one request.<br>Every line answers.</h1>
+      <p class="hero-sub">PortCall puts your shipment in front of the ocean lines, airlines and
+      truckers at once — you compare real offers, pick one, and the booking is
+      placed with the carrier automatically. No emails, no phone tag.</p>
+    </div>
+
+    <form id="rfq-form" class="rfq sheet">
+      <div class="rfq-grid">
+
+        <fieldset class="mode-select">
+          <legend>How is it moving?</legend>
+          <div class="mode-row" role="radiogroup" aria-label="Transport mode">
+            <label class="mode-chip">
+              <input type="radio" name="mode" value="ocean" checked>
+              <svg viewBox="0 0 40 24" aria-hidden="true"><path d="M2 18 q4 -3 8 0 t8 0 t8 0 t8 0 t8 0" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="6" width="10" height="8" fill="none" stroke="currentColor" stroke-width="2"/><rect x="20" y="8" width="8" height="6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <span>Ocean</span>
+            </label>
+            <label class="mode-chip">
+              <input type="radio" name="mode" value="air">
+              <svg viewBox="0 0 40 24" aria-hidden="true"><path d="M4 16 L20 6 L36 16 M20 6 v10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <span>Air</span>
+            </label>
+            <label class="mode-chip">
+              <input type="radio" name="mode" value="truck">
+              <svg viewBox="0 0 40 24" aria-hidden="true"><rect x="3" y="6" width="18" height="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 9 h7 l5 5 v2 h-12" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="28" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              <span>Truck</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="lane-row">
+          <div class="field">
+            <label for="origin">Origin</label>
+            <select id="origin" required></select>
+          </div>
+          <div class="lane-arrow" aria-hidden="true">→</div>
+          <div class="field">
+            <label for="destination">Destination</label>
+            <select id="destination" required></select>
+          </div>
+        </div>
+
+        <div class="cargo-grid">
+          <div class="field">
+            <label for="containerType" id="lbl-container">Equipment</label>
+            <select id="containerType">
+              <option value="20GP">20′ standard</option>
+              <option value="40GP" selected>40′ standard</option>
+              <option value="40HC">40′ high cube</option>
+              <option value="LCL">Not a full container (LCL)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="weightKg">Weight (kg)</label>
+            <input type="number" id="weightKg" min="1" max="40000" value="8000" required>
+          </div>
+          <div class="field">
+            <label for="volumeM3">Volume (m³) <span class="optional">air &amp; LCL</span></label>
+            <input type="number" id="volumeM3" min="0" max="200" value="28">
+          </div>
+          <div class="field">
+            <label for="commodity">Commodity</label>
+            <input type="text" id="commodity" value="Electronics" placeholder="What's in the box?">
+          </div>
+        </div>
+
+        <button type="submit" class="btn-primary" id="btn-quote">Get offers from the lines</button>
+      </div>
+      <p class="form-error" id="rfq-error" hidden></p>
+    </form>
+
+    <div class="lane-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+  </section>
+
+  <!-- ============ VIEW 2: QUOTES ============ -->
+  <section id="view-quotes" class="view" hidden>
+    <div class="quotes-head">
+      <button class="btn-ghost" id="btn-back">← Change shipment</button>
+      <h2 id="quotes-title">Offers for your shipment</h2>
+      <p class="quotes-lane" id="quotes-lane"></p>
+    </div>
+
+    <div class="quotes-waiting" id="quotes-waiting">
+      <p class="waiting-label">Asking the lines…</p>
+      <ul class="waiting-list" id="waiting-list"></ul>
+    </div>
+
+    <div class="quote-list" id="quote-list" hidden></div>
+  </section>
+
+  <!-- ============ VIEW 3: BOOKING FORM (contact) ============ -->
+  <section id="view-contact" class="view" hidden>
+    <button class="btn-ghost" id="btn-back-quotes">← Back to offers</button>
+    <h2>Confirm with <span id="contact-carrier"></span></h2>
+    <form id="contact-form" class="rfq sheet contact-sheet">
+      <div class="cargo-grid">
+        <div class="field">
+          <label for="c-name">Company</label>
+          <input type="text" id="c-name" required placeholder="Acme Trading Corp.">
+        </div>
+        <div class="field">
+          <label for="c-email">Email</label>
+          <input type="email" id="c-email" required placeholder="you@company.com">
+        </div>
+        <div class="field">
+          <label for="c-phone">Phone <span class="optional">optional</span></label>
+          <input type="tel" id="c-phone" placeholder="+63 917 …">
+        </div>
+        <div class="field">
+          <label for="c-remarks">Remarks to the line <span class="optional">optional</span></label>
+          <input type="text" id="c-remarks" placeholder="e.g. needs 2 hrs free time extra">
+        </div>
+      </div>
+      <button type="submit" class="btn-primary">Place booking with the line</button>
+      <p class="form-error" id="contact-error" hidden></p>
+    </form>
+  </section>
+
+  <!-- ============ VIEW 4: CONFIRMATION ============ -->
+  <section id="view-confirm" class="view" hidden>
+    <div class="confirm-doc sheet" id="confirm-doc">
+      <div class="stamp" id="confirm-stamp" hidden>BOOKED</div>
+      <p class="doc-kind" id="confirm-kind">Booking confirmation</p>
+      <h2 class="doc-ref" id="confirm-ref"></h2>
+      <p class="doc-status" id="confirm-status"></p>
+
+      <dl class="doc-grid" id="confirm-details"></dl>
+
+      <div class="doc-milestones" id="confirm-milestones"></div>
+
+      <div class="doc-actions">
+        <button class="btn-primary" id="btn-new">Book another shipment</button>
+        <button class="btn-ghost" id="btn-copy-ref">Copy booking number</button>
+      </div>
+      <p class="doc-note" id="confirm-note"></p>
+    </div>
+  </section>
+
+  <!-- ============ VIEW 5: MY BOOKINGS ============ -->
+  <section id="view-bookings" class="view" hidden>
+    <h2>My bookings</h2>
+    <div id="bookings-list" class="bookings-list"></div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <p>PortCall demo — carrier connections are simulated. In production each line
+  connects through its booking API (Maersk Ship, INTTRA, project44…) with the
+  same interface used here.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
