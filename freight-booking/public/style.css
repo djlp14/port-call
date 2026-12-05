@@ -559,6 +559,16 @@ main { max-width: 880px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 32px) 64px;
   font: inherit;
 }
 .admin-filters input:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px rgba(14,124,102,.18); }
+.admin-filters select {
+  padding: 9px 12px;
+  border: 1.5px solid var(--rule);
+  border-radius: var(--radius);
+  font: inherit;
+  background: var(--paper);
+  color: var(--ink);
+  margin-left: 10px;
+}
+.admin-filters select:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px rgba(14,124,102,.18); }
 
 .admin-booking {
   background: var(--paper);

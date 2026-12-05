@@ -35,7 +35,7 @@
 
 <!-- login dialog -->
 <dialog id="login-dialog" class="login-dialog">
-  <form id="login-form" method="dialog">
+  <form id="login-form" method="dialog" novalidate>
     <h3 id="login-title">Log in with your email</h3>
     <p class="login-sub" id="login-sub">We'll save your bookings to this address so you can find them any time — no password to remember.</p>
 
@@ -70,11 +70,11 @@
 
 <main>
 
-  <!-- ============ VIEW 1: REQUEST ============ -->
+  <!-- ============ VIEW 1: REQUEST / CUSTOMER DASHBOARD ============ -->
   <section id="view-request" class="view">
     <div class="hero">
-      <h1>Send one request.<br>Every line answers.</h1>
-      <p class="hero-sub">PortCall puts your shipment in front of the ocean lines, airlines and
+      <h1 id="hero-title">Send one request.<br>Every line answers.</h1>
+      <p class="hero-sub" id="hero-sub">PortCall puts your shipment in front of the ocean lines, airlines and
       truckers at once — you compare real offers, pick one, and the booking is
       placed with the carrier automatically. No emails, no phone tag.</p>
     </div>
@@ -217,14 +217,18 @@
     <div id="bookings-list" class="bookings-list"></div>
   </section>
 
-  <!-- ============ VIEW 6: ADMIN ============ -->
+  <!-- ============ VIEW 6: ADMIN DASHBOARD ============ -->
   <section id="view-admin" class="view" hidden>
     <div class="admin-head">
-      <h2>Admin</h2>
+      <h2>Admin dashboard</h2>
       <p class="admin-sub" id="admin-who"></p>
     </div>
 
-    <div class="stat-row" id="admin-stats"></div>
+    <h3 class="admin-sec">Bookings summary</h3>
+    <div class="stat-row" id="admin-summary"></div>
+
+    <h3 class="admin-sec">Prices</h3>
+    <div class="stat-row" id="admin-prices"></div>
 
     <div class="admin-withdraw sheet">
       <div>
@@ -236,9 +240,16 @@
     </div>
     <div id="withdraw-history"></div>
 
-    <h3 class="admin-sec">All bookings</h3>
+    <h3 class="admin-sec">Booking manager</h3>
     <div class="admin-filters">
       <input type="search" id="admin-search" placeholder="Filter by reference, email, carrier…">
+      <select id="admin-status-filter" aria-label="Filter by status">
+        <option value="">All statuses</option>
+        <option value="confirmed">Confirmed</option>
+        <option value="awaiting_payment">Payment due</option>
+        <option value="pending_acceptance">Pending</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
     </div>
     <div id="admin-bookings"></div>
   </section>

@@ -68,6 +68,7 @@ async function init() {
 
   $('btn-withdraw').addEventListener('click', withdraw);
   $('admin-search').addEventListener('input', () => adminData && renderAdminBookings());
+  $('admin-status-filter').addEventListener('change', () => adminData && renderAdminBookings());
 
   initAuth();
   handlePaymentReturn();
@@ -115,6 +116,23 @@ async function refreshAuthUi() {
   // menu contents depend on role
   $('menu-dashboard').hidden = state.role !== 'admin';
   $('menu-my-bookings').hidden = state.role === 'admin';
+  // nav tabs are role-aware: admins don't book freight
+  $('nav-bookings').hidden = state.role === 'admin';
+  applyCustomerGreeting();
+}
+
+/* Customer dashboard greeting — changes once logged in */
+function applyCustomerGreeting() {
+  if (state.role === 'admin') return;
+  const t = $('hero-title'), s = $('hero-sub');
+  if (state.user) {
+    const first = state.user.split('@')[0];
+    t.innerHTML = `Welcome back,<br>${first}.`;
+    s.textContent = 'Your booking desk: send a new shipment request below, or manage everything you have booked.';
+  } else {
+    t.innerHTML = 'Send one request.<br>Every line answers.';
+    s.textContent = 'PortCall puts your shipment in front of the ocean lines, airlines and truckers at once — you compare real offers, pick one, and the booking is placed with the carrier automatically. No emails, no phone tag.';
+  }
 }
 
 function onAccountClick() {
@@ -155,23 +173,32 @@ async function onLoginSubmit(e) {
   const err = $('login-error');
   err.hidden = true;
 
+  // Which step is active? (native validation is off — hidden steps'
+  // required inputs would otherwise block submission silently)
+  const showErr = (msg) => { err.textContent = msg; err.hidden = false; };
+
   // admin password login
   if (!$('login-step-admin').hidden) {
+    const aEmail = $('admin-email').value.trim();
+    const aPass = $('admin-password').value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(aEmail)) return showErr('Enter the admin email address.');
+    if (!aPass) return showErr('Enter the admin password.');
     const res = await fetch('/api/admin/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: $('admin-email').value, password: $('admin-password').value }),
+      body: JSON.stringify({ email: aEmail, password: aPass }),
     });
     const data = await res.json();
     if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
     $('login-dialog').close();
     await refreshAuthUi();
-    openAdmin();
+    openAdmin(); // admins land on their dashboard
     return;
   }
 
   if (!$('login-step-2').hidden) {
     // step 2: verify code
+    if (!/^\d{6}$/.test($('login-code').value.trim())) return showErr('Enter the 6-digit code from your email.');
     const res = await fetch('/api/auth/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -181,14 +208,15 @@ async function onLoginSubmit(e) {
     if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
     $('login-dialog').close();
     await refreshAuthUi();
-    // land the customer on their saved bookings
-    renderBookings();
-    show('view-bookings');
+    // land the customer on their dashboard: booking form + greeting
+    show('view-request');
+    renderBookings(); // refresh saved history in the background
     return;
   }
 
   // step 1: request code
   loginEmail = $('login-email').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail)) return showErr('Enter a valid email address.');
   const res = await fetch('/api/auth/request', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -227,13 +255,26 @@ async function loadAdmin() {
   $('admin-who').textContent = `Logged in as ${state.user} · payment mode: ${rev.paymentMode}`;
 
   const money = v => '$' + Number(v || 0).toFixed(2);
-  $('admin-stats').innerHTML = `
-    <div class="stat accent"><div class="v">${money(rev.feesEarnedUsd)}</div><div class="k">Booking fees earned</div></div>
+
+  // Bookings summary — totals by count and status
+  const all = adminData.bk;
+  const count = st => all.filter(b => b.status === st).length;
+  const totalValue = all.filter(b => b.status !== 'cancelled').reduce((s, b) => s + Number(b.total || 0), 0);
+  $('admin-summary').innerHTML = `
+    <div class="stat accent"><div class="v">${all.length}</div><div class="k">Total bookings</div></div>
+    <div class="stat"><div class="v">${count('confirmed')}</div><div class="k">Confirmed</div></div>
+    <div class="stat"><div class="v">${count('awaiting_payment')}</div><div class="k">Payment due</div></div>
+    <div class="stat"><div class="v">${count('pending_acceptance')}</div><div class="k">Pending</div></div>
+    <div class="stat"><div class="v">${count('cancelled')}</div><div class="k">Cancelled</div></div>
+  `;
+
+  // Prices — money view of the same bookings
+  $('admin-prices').innerHTML = `
+    <div class="stat accent"><div class="v">${money(totalValue)}</div><div class="k">Total booking value (active)</div></div>
     <div class="stat"><div class="v">${money(rev.collectedUsd)}</div><div class="k">Collected from customers</div></div>
+    <div class="stat"><div class="v">${money(rev.feesEarnedUsd)}</div><div class="k">Booking fees earned</div></div>
     <div class="stat"><div class="v">${money(rev.carrierPayablesUsd)}</div><div class="k">Owed to carriers</div></div>
     <div class="stat"><div class="v">${money(rev.refundedUsd)}</div><div class="k">Refunded</div></div>
-    <div class="stat"><div class="v">${rev.paidCount}/${rev.bookingsCount}</div><div class="k">Paid bookings</div></div>
-    <div class="stat"><div class="v">${rev.customersCount}</div><div class="k">Customers</div></div>
   `;
 
   $('wd-available').textContent = money(rev.availableToWithdrawUsd);
@@ -258,8 +299,10 @@ function renderWithdrawals(list) {
 
 function renderAdminBookings() {
   const q = ($('admin-search').value || '').toLowerCase();
+  const st = $('admin-status-filter').value;
   const rows = adminData.bk.filter(b =>
-    !q || [b.bookingRef, b.userEmail, b.carrierName, b.route, b.status].join(' ').toLowerCase().includes(q));
+    (!q || [b.bookingRef, b.userEmail, b.carrierName, b.route, b.status].join(' ').toLowerCase().includes(q))
+    && (!st || b.status === st));
   const box = $('admin-bookings');
   box.innerHTML = rows.length ? '' : '<p class="empty-state">No bookings match.</p>';
   for (const b of rows) {
