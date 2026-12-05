@@ -22,7 +22,14 @@
   <nav>
     <a href="/" class="nav-link" data-view="quote">New booking</a>
     <a href="#bookings" class="nav-link" id="nav-bookings">My bookings</a>
-    <button class="account-chip" id="account-chip" type="button">Log in</button>
+    <div class="account-wrap">
+      <button class="account-chip" id="account-chip" type="button">Log in</button>
+      <div class="account-menu" id="account-menu" hidden>
+        <button type="button" id="menu-dashboard">Admin dashboard</button>
+        <button type="button" id="menu-my-bookings">My bookings</button>
+        <button type="button" id="menu-logout">Log out</button>
+      </div>
+    </div>
   </nav>
 </header>
 

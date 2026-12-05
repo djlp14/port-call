@@ -1,4 +1,7 @@
 /* PortCall frontend logic */
+window.addEventListener('error', (e) => {
+  console.error('PortCall error:', e.message, e.filename, e.lineno);
+});
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -20,6 +23,19 @@ function show(id) {
 
 /* ---------------- init ---------------- */
 async function init() {
+  // Guard against a stale cached HTML (missing elements) — fail loudly
+  // instead of leaving every button dead.
+  const required = ['account-chip', 'login-dialog', 'login-form', 'login-step-1', 'login-step-2', 'login-step-admin', 'view-admin'];
+  const missing = required.filter(id => !$(id));
+  if (missing.length) {
+    console.error('PortCall: page is stale — missing elements:', missing);
+    const banner = document.createElement('div');
+    banner.style.cssText = 'background:#C43D2F;color:#fff;padding:12px 18px;font-family:sans-serif;font-size:14px;';
+    banner.textContent = 'This page loaded an outdated version. Hold Ctrl (or Cmd) and press Shift+R to hard-refresh.';
+    document.body.prepend(banner);
+    return;
+  }
+
   const res = await fetch('/api/carriers');
   const data = await res.json();
   state.carriers = data.carriers;
@@ -60,6 +76,13 @@ async function init() {
 /* ---------------- account: email login ---------------- */
 async function initAuth() {
   $('account-chip').addEventListener('click', onAccountClick);
+  $('menu-dashboard').addEventListener('click', () => onMenuAction('dashboard'));
+  $('menu-my-bookings').addEventListener('click', () => onMenuAction('bookings'));
+  $('menu-logout').addEventListener('click', () => onMenuAction('logout'));
+  // close the menu when clicking elsewhere
+  document.addEventListener('click', (e) => {
+    if (!$('account-menu').hidden && !e.target.closest('.account-wrap')) $('account-menu').hidden = true;
+  });
   $('login-cancel').addEventListener('click', () => $('login-dialog').close());
   $('btn-change-email').addEventListener('click', () => {
     $('login-step-1').hidden = false;
@@ -82,28 +105,29 @@ async function refreshAuthUi() {
   try {
     const me = await fetch('/api/auth/me').then(r => r.json());
     state.user = me.email;
-    state.role = me.role || 'customer';
+    state.role = me.role || (me.email ? 'customer' : null);
   } catch { state.user = null; state.role = null; }
   const chip = $('account-chip');
   chip.textContent = state.role === 'admin' ? `Admin: ${state.user}` : (state.user || 'Log in');
   chip.title = state.user
-    ? (state.role === 'admin' ? `Admin ${state.user} — click for the admin dashboard or to log out` : `Logged in as ${state.user} — click to log out`)
+    ? (state.role === 'admin' ? `Admin ${state.user} — open the menu` : `Logged in as ${state.user} — open the menu`)
     : 'Log in to save your bookings';
+  // menu contents depend on role
+  $('menu-dashboard').hidden = state.role !== 'admin';
+  $('menu-my-bookings').hidden = state.role === 'admin';
 }
 
 function onAccountClick() {
-  if (state.role === 'admin') {
-    // admins get a quick menu: dashboard or logout
-    const go = prompt('Type "dashboard" to open the admin dashboard, or "logout":');
-    if (go && go.trim().toLowerCase() === 'dashboard') openAdmin();
-    else if (go && go.trim().toLowerCase() === 'logout') doLogout();
-    return;
-  }
-  if (state.user) {
-    if (confirm(`Log out of ${state.user}?\n\nYour bookings stay saved to this email — log back in to see them again.`)) doLogout();
-    return;
-  }
-  openLogin();
+  if (!state.user) { openLogin(); return; }
+  const menu = $('account-menu');
+  menu.hidden = !menu.hidden;
+}
+
+function onMenuAction(action) {
+  $('account-menu').hidden = true;
+  if (action === 'dashboard') openAdmin();
+  else if (action === 'bookings') { renderBookings(); show('view-bookings'); }
+  else if (action === 'logout') doLogout();
 }
 
 function doLogout() {
@@ -157,7 +181,9 @@ async function onLoginSubmit(e) {
     if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
     $('login-dialog').close();
     await refreshAuthUi();
-    renderBookings(); // now shows the saved history for this email
+    // land the customer on their saved bookings
+    renderBookings();
+    show('view-bookings');
     return;
   }
 

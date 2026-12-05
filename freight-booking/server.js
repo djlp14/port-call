@@ -73,7 +73,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/auth/me' && req.method === 'GET') {
       const s = auth.sessionFromRequest(req);
-      return json(res, 200, s ? { email: s.email } : { email: null });
+      return json(res, 200, s ? { email: s.email, role: s.role } : { email: null, role: null });
     }
 
     if (p === '/api/auth/logout' && req.method === 'POST') {
@@ -432,7 +432,12 @@ const server = http.createServer(async (req, res) => {
     if (!full.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
     fs.readFile(full, (err, data) => {
       if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+      const ext = path.extname(full);
+      // Always revalidate: a stale HTML + fresh JS mix crashes the app on load.
+      const cache = ext === '.html'
+        ? 'no-store'
+        : 'no-cache';
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cache });
       res.end(data);
     });
   } catch (e) {

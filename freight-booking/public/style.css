@@ -456,6 +456,35 @@ main { max-width: 880px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 32px) 64px;
 .account-chip:hover { background: var(--signal-ink); }
 .account-chip:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
+.account-wrap { position: relative; }
+.account-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 5px 5px 0 rgba(22, 50, 58, 0.14);
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  z-index: 30;
+  padding: 6px;
+}
+.account-menu button {
+  font: inherit;
+  font-size: 14.5px;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 9px 12px;
+  cursor: pointer;
+  color: var(--ink);
+  border-radius: var(--radius);
+}
+.account-menu button:hover { background: #E4EFEC; }
+.account-menu button:focus-visible { outline: 2px solid var(--signal); }
+
 .login-dialog {
   border: 1.5px solid var(--ink);
   border-radius: var(--radius);
