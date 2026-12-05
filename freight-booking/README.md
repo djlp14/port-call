@@ -59,6 +59,74 @@ the booking confirmation, and it's the website's revenue. `GET /api/revenue`
 reports the totals — fees earned, fees refunded on cancellations, and a
 breakdown by carrier.
 
+## Payments, payouts & carrier invoicing
+
+The money flow: the customer pays **PortCall** by card for the full total
+(carrier charges + booking fee); PortCall settles the carrier's invoice and
+keeps the fee.
+
+- **Payments** — `lib/payments.js`. With `STRIPE_SECRET_KEY` set, bookings
+  redirect to a real Stripe Checkout session (card payments, refunds via the
+  Stripe REST API — no SDK needed). Without a key it runs a self-contained
+  demo checkout (`/pay-demo.html`, test card 4242 4242 4242 4242) with the
+  identical flow and records. Bookings sit in `awaiting_payment` until the
+  payment is captured, then flip to `confirmed`.
+- **Payouts (withdrawals)** — collected funds land in your Stripe balance.
+  Set the payout schedule in Stripe Dashboard → Balance → Payouts (daily/
+  weekly/monthly) and Stripe transfers to your registered bank account
+  automatically; "Pay out instantly" exists in supported countries.
+  `GET /api/payouts` reports collected / pending / platform earnings.
+- **Carrier invoicing** — `lib/invoicing.js` issues an itemized invoice per
+  booking for what the line bills through its normal invoicing (net 30 for
+  ocean, net 14 air/truck), settled from the customer's collection on
+  payment and released on cancellation. `GET /api/booking/:id/invoice`.
+
+Cancellations after payment refund the customer automatically (minus any
+carrier cancellation fee) and release the carrier payable.
+
+## Accounts — email login & saved bookings
+
+Customers log in with just an email address (magic code, no password):
+they enter their email, receive a 6-digit code, and stay logged in for
+30 days via an HttpOnly session cookie. Bookings placed while logged in
+are saved to that email and appear under **My bookings** on every future
+visit — across devices and server restarts (bookings and sessions persist
+to `data/*.json`; swap `lib/store.js` for a database in production).
+
+- With no mail provider configured (demo), the login code is shown in the
+  dialog so the flow is testable end to end.
+- For production, set `SENDGRID_API_KEY` (or wire SMTP in `lib/auth.js`) and
+  the code is sent by email instead — the API stops returning it.
+- Endpoints: `POST /api/auth/request`, `POST /api/auth/verify`,
+  `GET /api/auth/me`, `POST /api/auth/logout`.
+
+## Admin — manage bookings, revenue & withdrawals
+
+A provisioned admin account ships with the platform:
+
+- Email: `admin@portcall.io` · Password: `portcall-admin`
+- Override with `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars (change these
+  before going live).
+
+The admin logs in via **Log in → "Log in as admin instead"** (email +
+password, unlike customers' magic codes) and gets the Admin dashboard:
+
+- **All bookings** across every customer, with reference, email, carrier,
+  route, payment status, and the fee each one earned — searchable, and any
+  booking can be cancelled (paid customers are auto-refunded, carrier
+  payables released).
+- **Revenue** — totals for fees earned, collected, owed to carriers,
+  refunded, plus per-booking and per-carrier breakdowns.
+- **Withdrawals** — "Withdraw earnings" pays the available balance
+  (fees earned minus already-withdrawn amounts) to the registered bank
+  account. With a Stripe key this creates a real Stripe payout; in demo
+  mode it's recorded and completed instantly. Withdrawal history is kept
+  and overdraws are blocked.
+
+Admin endpoints: `POST /api/admin/login`, `GET /api/admin/bookings`,
+`GET /api/admin/revenue`, `POST /api/admin/withdraw`,
+`POST /api/admin/force-cancel`. All require an admin session.
+
 ## Structure
 
 ```

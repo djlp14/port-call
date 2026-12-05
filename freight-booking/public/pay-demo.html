@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payment — PortCall</title>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700&family=Spline+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root { --ink:#16323A; --ink-soft:#51707A; --mist:#EEF3F2; --paper:#FDFEFD; --signal:#0E7C66; --flag:#C43D2F; --rule:#C9D8D5; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--mist); color:var(--ink); font-family:'Spline Sans',sans-serif; display:flex; justify-content:center; padding:48px 16px; }
+.card { background:var(--paper); border:1.5px solid var(--ink); border-radius:4px; box-shadow:6px 6px 0 rgba(22,50,58,.12); max-width:460px; width:100%; padding:32px; }
+h1 { font-family:'Big Shoulders Display',sans-serif; text-transform:uppercase; font-size:30px; margin:0 0 4px; }
+.sub { color:var(--ink-soft); font-size:14px; margin:0 0 22px; }
+.demo-tag { background:#FFF3D6; color:#8A6A12; font-size:12.5px; font-weight:600; padding:8px 12px; border-radius:4px; margin-bottom:20px; }
+.amount { font-family:'Spline Sans Mono',monospace; font-size:34px; font-weight:600; margin:0 0 20px; }
+label { display:block; font-size:13.5px; font-weight:600; margin:14px 0 6px; }
+input { width:100%; padding:10px 12px; border:1.5px solid var(--rule); border-radius:4px; font:inherit; font-family:'Spline Sans Mono',monospace; }
+input:focus { outline:none; border-color:var(--signal); box-shadow:0 0 0 3px rgba(14,124,102,.18); }
+.row { display:flex; gap:12px; }
+.row > div { flex:1; }
+button { font:inherit; font-weight:600; background:var(--signal); color:#fff; border:none; border-radius:4px; padding:13px 20px; cursor:pointer; width:100%; margin-top:22px; }
+button:hover { background:#0A5C4C; }
+button[disabled] { opacity:.55; cursor:progress; }
+.err { color:var(--flag); font-size:14px; margin-top:12px; min-height:1em; }
+.test-cards { font-size:12.5px; color:var(--ink-soft); margin-top:18px; line-height:1.7; }
+.test-cards b { font-family:'Spline Sans Mono',monospace; color:var(--ink); }
+.decline { color:var(--flag); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Payment</h1>
+  <p class="sub" id="desc">PortCall freight booking</p>
+  <p class="demo-tag">Demo checkout — no real money moves. In production with a Stripe key, this is Stripe's hosted payment page.</p>
+  <p class="amount" id="amount">$0.00</p>
+
+  <form id="form">
+    <label for="card">Card number</label>
+    <input id="card" inputmode="numeric" autocomplete="cc-number" value="4242 4242 4242 4242" required>
+
+    <div class="row">
+      <div>
+        <label for="exp">Expiry</label>
+        <input id="exp" placeholder="MM / YY" autocomplete="cc-exp" value="12 / 29" required>
+      </div>
+      <div>
+        <label for="cvc">CVC</label>
+        <input id="cvc" inputmode="numeric" autocomplete="cc-csc" value="424" required>
+      </div>
+    </div>
+
+    <button type="submit" id="btn">Pay now</button>
+    <p class="err" id="err"></p>
+  </form>
+
+  <div class="test-cards">
+    Success: <b>4242 4242 4242 4242</b> · Declined: <b class="decline">4000 0000 0000 0002</b><br>
+    Any future expiry, any CVC — same as Stripe test mode.
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+document.getElementById('amount').textContent = '$' + Number(params.get('amount')).toFixed(2);
+
+document.getElementById('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btn'), err = document.getElementById('err');
+  err.textContent = '';
+  const num = document.getElementById('card').value.replace(/[\s-]/g, '');
+  if (num === '4000000000000002') {
+    err.textContent = 'Your card was declined. Try a different card.';
+    return;
+  }
+  if (num.length < 15) {
+    err.textContent = 'That card number doesn\'t look right.';
+    return;
+  }
+  btn.disabled = true; btn.textContent = 'Processing…';
+  await new Promise(r => setTimeout(r, 900));
+  // mark paid, return to the app
+  params.set('paid', '1'); params.set('ref', 'ch_demo_' + Math.random().toString(36).slice(2, 12));
+  location.href = '/index.html?payment_return=1&' + params.toString();
+});
+</script>
+</body>
+</html>

@@ -7,10 +7,12 @@ const state = {
   selectedQuote: null,
   carriers: [],
   ports: {},
+  user: null,
+  role: null,
 };
 
 /* ---------------- view routing ---------------- */
-const VIEWS = ['view-request', 'view-quotes', 'view-contact', 'view-confirm', 'view-bookings'];
+const VIEWS = ['view-request', 'view-quotes', 'view-contact', 'view-confirm', 'view-bookings', 'view-admin'];
 function show(id) {
   VIEWS.forEach(v => $(v).hidden = v !== id);
   window.scrollTo({ top: 0 });
@@ -47,6 +49,241 @@ async function init() {
       $('containerType').options[2].text = truck ? 'Truck high cube' : '40′ high cube';
       $('containerType').options[3].text = truck ? 'Part load (LTL)' : 'Not a full container (LCL)';
     }));
+
+  $('btn-withdraw').addEventListener('click', withdraw);
+  $('admin-search').addEventListener('input', () => adminData && renderAdminBookings());
+
+  initAuth();
+  handlePaymentReturn();
+}
+
+/* ---------------- account: email login ---------------- */
+async function initAuth() {
+  $('account-chip').addEventListener('click', onAccountClick);
+  $('login-cancel').addEventListener('click', () => $('login-dialog').close());
+  $('btn-change-email').addEventListener('click', () => {
+    $('login-step-1').hidden = false;
+    $('login-step-2').hidden = true;
+  });
+  $('btn-admin-mode').addEventListener('click', () => {
+    $('login-step-1').hidden = true;
+    $('login-step-admin').hidden = false;
+    $('admin-email').focus();
+  });
+  $('btn-customer-mode').addEventListener('click', () => {
+    $('login-step-admin').hidden = true;
+    $('login-step-1').hidden = false;
+  });
+  $('login-form').addEventListener('submit', onLoginSubmit);
+  await refreshAuthUi();
+}
+
+async function refreshAuthUi() {
+  try {
+    const me = await fetch('/api/auth/me').then(r => r.json());
+    state.user = me.email;
+    state.role = me.role || 'customer';
+  } catch { state.user = null; state.role = null; }
+  const chip = $('account-chip');
+  chip.textContent = state.role === 'admin' ? `Admin: ${state.user}` : (state.user || 'Log in');
+  chip.title = state.user
+    ? (state.role === 'admin' ? `Admin ${state.user} — click for the admin dashboard or to log out` : `Logged in as ${state.user} — click to log out`)
+    : 'Log in to save your bookings';
+}
+
+function onAccountClick() {
+  if (state.role === 'admin') {
+    // admins get a quick menu: dashboard or logout
+    const go = prompt('Type "dashboard" to open the admin dashboard, or "logout":');
+    if (go && go.trim().toLowerCase() === 'dashboard') openAdmin();
+    else if (go && go.trim().toLowerCase() === 'logout') doLogout();
+    return;
+  }
+  if (state.user) {
+    if (confirm(`Log out of ${state.user}?\n\nYour bookings stay saved to this email — log back in to see them again.`)) doLogout();
+    return;
+  }
+  openLogin();
+}
+
+function doLogout() {
+  fetch('/api/auth/logout', { method: 'POST' }).then(() => {
+    state.user = null;
+    state.role = null;
+    refreshAuthUi();
+    show('view-request');
+  });
+}
+
+function openLogin() {
+  $('login-step-1').hidden = false;
+  $('login-step-2').hidden = true;
+  $('login-step-admin').hidden = true;
+  $('login-error').hidden = true;
+  $('login-email').value = state.pendingEmail || '';
+  $('login-dialog').showModal();
+  $('login-email').focus();
+}
+
+let loginEmail = '';
+async function onLoginSubmit(e) {
+  e.preventDefault();
+  const err = $('login-error');
+  err.hidden = true;
+
+  // admin password login
+  if (!$('login-step-admin').hidden) {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('admin-email').value, password: $('admin-password').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
+    $('login-dialog').close();
+    await refreshAuthUi();
+    openAdmin();
+    return;
+  }
+
+  if (!$('login-step-2').hidden) {
+    // step 2: verify code
+    const res = await fetch('/api/auth/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: loginEmail, code: $('login-code').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
+    $('login-dialog').close();
+    await refreshAuthUi();
+    renderBookings(); // now shows the saved history for this email
+    return;
+  }
+
+  // step 1: request code
+  loginEmail = $('login-email').value.trim();
+  const res = await fetch('/api/auth/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: loginEmail }),
+  });
+  const data = await res.json();
+  if (!res.ok) { err.textContent = data.error; err.hidden = false; return; }
+  $('login-email-echo').textContent = loginEmail;
+  if (data.demoCode) {
+    $('login-demo-hint').hidden = false;
+    $('login-demo-code').textContent = data.demoCode;
+  }
+  $('login-step-1').hidden = true;
+  $('login-step-2').hidden = false;
+  $('login-code').focus();
+}
+
+/* ---------------- admin ---------------- */
+let adminData = null;
+
+function openAdmin() {
+  show('view-admin');
+  loadAdmin();
+}
+
+async function loadAdmin() {
+  const [rev, bk] = await Promise.all([
+    fetch('/api/admin/revenue').then(r => r.json()),
+    fetch('/api/admin/bookings').then(r => r.json()),
+  ]);
+  if (rev.error) { // session lost
+    openLogin();
+    return;
+  }
+  adminData = { rev, bk };
+  $('admin-who').textContent = `Logged in as ${state.user} · payment mode: ${rev.paymentMode}`;
+
+  const money = v => '$' + Number(v || 0).toFixed(2);
+  $('admin-stats').innerHTML = `
+    <div class="stat accent"><div class="v">${money(rev.feesEarnedUsd)}</div><div class="k">Booking fees earned</div></div>
+    <div class="stat"><div class="v">${money(rev.collectedUsd)}</div><div class="k">Collected from customers</div></div>
+    <div class="stat"><div class="v">${money(rev.carrierPayablesUsd)}</div><div class="k">Owed to carriers</div></div>
+    <div class="stat"><div class="v">${money(rev.refundedUsd)}</div><div class="k">Refunded</div></div>
+    <div class="stat"><div class="v">${rev.paidCount}/${rev.bookingsCount}</div><div class="k">Paid bookings</div></div>
+    <div class="stat"><div class="v">${rev.customersCount}</div><div class="k">Customers</div></div>
+  `;
+
+  $('wd-available').textContent = money(rev.availableToWithdrawUsd);
+  $('wd-note').textContent = rev.paymentMode === 'stripe'
+    ? 'Withdrawals are Stripe payouts to your registered bank account.'
+    : 'Demo mode — no real money. Add STRIPE_SECRET_KEY for real payouts.';
+  renderWithdrawals(rev.withdrawals || []);
+  renderAdminBookings();
+}
+
+function renderWithdrawals(list) {
+  const box = $('withdraw-history');
+  box.innerHTML = list.length
+    ? '<h3 class="admin-sec">Withdrawal history</h3>' + list.slice().reverse().map(w => `
+      <div class="wd-row">
+        <span class="amt">$${Number(w.amountUsd).toFixed(2)}</span>
+        <span>${new Date(w.requestedAt).toLocaleString()} · by ${w.requestedBy}</span>
+        <span class="badge ${w.status === 'completed' || w.status === 'paid' ? 'confirmed' : 'pending_acceptance'}">${w.status}</span>
+      </div>`).join('')
+    : '';
+}
+
+function renderAdminBookings() {
+  const q = ($('admin-search').value || '').toLowerCase();
+  const rows = adminData.bk.filter(b =>
+    !q || [b.bookingRef, b.userEmail, b.carrierName, b.route, b.status].join(' ').toLowerCase().includes(q));
+  const box = $('admin-bookings');
+  box.innerHTML = rows.length ? '' : '<p class="empty-state">No bookings match.</p>';
+  for (const b of rows) {
+    const el = document.createElement('div');
+    el.className = 'admin-booking';
+    const statusLabel = { confirmed: 'Confirmed', pending_acceptance: 'Pending', cancelled: 'Cancelled', awaiting_payment: 'Payment due' }[b.status] || b.status;
+    el.innerHTML = `
+      <div>
+        <div class="ref">${b.bookingRef} ${b.paid ? '· paid' : '· unpaid'}</div>
+        <div class="meta">${b.userEmail || 'guest'} · ${b.carrierName} · ${b.route} · ${new Date(b.createdAt).toLocaleDateString()}</div>
+      </div>
+      <div class="actions">
+        <span class="meta fee">fee $${Number(b.platformFee).toFixed(2)}</span>
+        <span class="meta">total $${Number(b.total).toFixed(2)}</span>
+        <span class="badge ${b.status}">${statusLabel}</span>
+        ${b.status !== 'cancelled' ? '<button class="btn-cancel" type="button">Cancel</button>' : ''}
+      </div>
+    `;
+    const cx = el.querySelector('.btn-cancel');
+    if (cx) cx.addEventListener('click', async () => {
+      if (!confirm(`Cancel booking ${b.bookingRef} (${b.userEmail || 'guest'})? Paid customers are refunded automatically.`)) return;
+      const res = await fetch('/api/admin/force-cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: b.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      loadAdmin();
+    });
+    box.append(el);
+  }
+}
+
+async function withdraw() {
+  const rev = adminData?.rev;
+  if (!rev || rev.availableToWithdrawUsd <= 0) return alert('Nothing available to withdraw yet.');
+  const amountStr = prompt(`Withdraw earnings to your bank account.\n\nAvailable: $${rev.availableToWithdrawUsd.toFixed(2)}\nEnter an amount (blank = everything):`, rev.availableToWithdrawUsd.toFixed(2));
+  if (amountStr == null) return;
+  const amount = amountStr === '' ? null : Number(amountStr);
+  if (amount != null && (!(amount > 0) || amount > rev.availableToWithdrawUsd)) return alert('Enter a valid amount within the available balance.');
+  const res = await fetch('/api/admin/withdraw', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amountUsd: amount }),
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
+  alert(`Withdrawal of $${data.withdrawal.amountUsd.toFixed(2)} is ${data.withdrawal.status} — ${data.withdrawal.destination}.`);
+  loadAdmin();
 }
 
 /* ---------------- RFQ ---------------- */
@@ -118,6 +355,8 @@ async function submitRfq(e) {
     $('btn-quote').disabled = false;
   }
 }
+
+/* ---------------- init ---------------- */
 
 function laneText(q) {
   return `${q.originPort} <span class="mono">${q.originCode}</span> → ${q.destPort} <span class="mono">${q.destCode}</span>`;
@@ -208,6 +447,21 @@ async function submitBooking(e) {
     });
     if (!res.ok) throw new Error((await res.json()).error);
     const booking = await res.json();
+    state.pendingBooking = booking;
+
+    // Payment step — checkout hosted by Stripe (live mode) or demo page
+    if (booking.payment && booking.payment.checkoutUrl && !booking.payment.error) {
+      btn.textContent = 'Redirecting to payment…';
+      const isDemo = booking.payment.mode === 'demo';
+      if (isDemo) {
+        // demo checkout returns to /?payment_return=1&payment=...&bkg=...
+        setTimeout(() => { location.href = booking.payment.checkoutUrl; }, 400);
+        return;
+      }
+      location.href = booking.payment.checkoutUrl; // Stripe-hosted
+      return;
+    }
+    // No payment available — confirm without payment (booking stands)
     renderConfirm(booking);
   } catch (err) {
     fail('contact-error', err.message);
@@ -215,6 +469,36 @@ async function submitBooking(e) {
     btn.disabled = false;
     btn.textContent = 'Place booking with the line';
   }
+}
+
+/* Called when the customer returns from checkout: /?payment_return=1&bkg=... */
+async function handlePaymentReturn() {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('payment_return') !== '1' || !qs.get('bkg')) return false;
+
+  show('view-confirm');
+  $('confirm-ref').textContent = '…';
+  $('confirm-status').textContent = 'Confirming your payment…';
+  $('confirm-stamp').hidden = true;
+
+  try {
+    const res = await fetch(`/api/booking/${qs.get('bkg')}/payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ demoPaid: qs.get('paid') === '1' }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error);
+    const data = await res.json();
+    renderConfirm(data.booking);
+    if (!data.paid) {
+      $('confirm-status').textContent = 'Payment not completed — the booking is held but not confirmed. Retry from My bookings.';
+    }
+  } catch (err) {
+    $('confirm-status').textContent = 'Payment confirmation failed: ' + err.message;
+  }
+  // clean the URL
+  history.replaceState({}, '', '/');
+  return true;
 }
 
 /* ---------------- confirmation ---------------- */
@@ -253,13 +537,21 @@ function renderConfirm(b) {
     <div><dt>PortCall booking fee</dt><dd class="ref-num">$${b.quote.platformFee.toFixed(2)}</dd></div>
     <div><dt>Total</dt><dd class="ref-num">$${b.quote.total.toFixed(2)}</dd></div>
     <div><dt>Terminal at destination</dt><dd>${b.terminal}</dd></div>
+    ${b.payment ? `<div><dt>Payment</dt><dd>${b.payment.status === 'paid'
+      ? `Paid — ${b.payment.mode === 'stripe' ? 'card via Stripe' : 'demo checkout'}, ref <span class="ref-num">${(b.payment.chargeRef || '').slice(0, 22)}</span>`
+      : (b.payment.mode === 'stripe' ? 'Card payment required' : 'Demo checkout required')}</dd></div>` : ''}
+    ${b.carrierInvoice ? `<div><dt>${b.carrierInvoice.carrierName.split(' ')[0]} invoice</dt><dd><span class="ref-num">${b.carrierInvoice.invoiceNumber}</span> · $${b.carrierInvoice.totalUsd.toFixed(2)} · net ${b.carrierInvoice.termsDays} days · ${b.carrierInvoice.status}</dd></div>` : ''}
   `;
 
   const ms = b.milestones || [];
   $('confirm-milestones').innerHTML = ms.map(m =>
     `<div class="ms ${m.done ? 'done' : ''}"><span class="dot"></span>${m.label}</div>`).join('');
 
-  $('confirm-note').textContent = b.message + (b.contact.remarks ? ` Remarks sent to the line: “${b.contact.remarks}”.` : '');
+  $('confirm-note').textContent = b.message
+    + (b.contact.remarks ? ` Remarks sent to the line: “${b.contact.remarks}”.` : '')
+    + (state.user
+      ? ` Saved to ${state.user} — find it any time under My bookings.`
+      : ' Log in with your email to keep this booking in your history.');
   state.lastRef = b.bookingRef;
   show('view-confirm');
 }
@@ -276,11 +568,15 @@ async function renderBookings() {
   const res = await fetch('/api/bookings');
   const rows = await res.json();
   const box = $('bookings-list');
-  box.innerHTML = rows.length ? '' : '<p class="empty-state">Nothing booked yet. Your confirmed shipments will appear here.</p>';
+  box.innerHTML = rows.length ? '' : (state.user
+    ? `<p class="empty-state">No bookings saved to ${state.user} yet. Bookings you place while logged in are kept here.</p>`
+    : '<p class="empty-state">Nothing booked in this session yet. <button class="btn-ghost" id="inline-login" type="button">Log in with your email</button> to keep your booking history across visits.</p>');
+  const inlineLogin = $('inline-login');
+  if (inlineLogin) inlineLogin.addEventListener('click', openLogin);
   for (const r of rows) {
     const el = document.createElement('div');
     el.className = 'booking-row';
-    const statusLabel = { confirmed: 'Confirmed', pending_acceptance: 'Pending', cancelled: 'Cancelled' }[r.status] || r.status;
+    const statusLabel = { confirmed: 'Confirmed', pending_acceptance: 'Pending', cancelled: 'Cancelled', awaiting_payment: 'Payment due' }[r.status] || r.status;
     el.innerHTML = `
       <div>
         <div class="ref">${r.bookingRef}</div>
@@ -288,12 +584,33 @@ async function renderBookings() {
       </div>
       <div class="row-actions">
         <span class="badge ${r.status}">${statusLabel}</span>
+        ${r.status === 'awaiting_payment' ? `<button class="btn-pay" type="button" data-id="${r.id}" data-amount="${r.total}">Complete payment</button>` : ''}
         ${r.status !== 'cancelled' ? `<button class="btn-cancel" type="button">Cancel booking</button>` : ''}
       </div>
     `;
     const btn = el.querySelector('.btn-cancel');
     if (btn) btn.addEventListener('click', () => cancelBooking(r, el));
+    const pay = el.querySelector('.btn-pay');
+    if (pay) pay.addEventListener('click', () => payBooking(r.id));
     box.append(el);
+  }
+}
+
+/* Retry / complete payment for an unpaid booking */
+async function payBooking(id) {
+  const res = await fetch(`/api/booking/${id}/payment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ demoPaid: true }),
+  });
+  const data = await res.json();
+  if (data.paid) {
+    renderConfirm(data.booking);
+  } else if (data.checkoutUrl) {
+    location.href = data.checkoutUrl;
+  } else {
+    alert('Payment could not be completed: ' + (data.message || 'unknown error'));
+    renderBookings();
   }
 }
 
